@@ -7,7 +7,8 @@ namespace SmartQueueAPI.Controllers
     [ApiController]
     [Route("api/[controller]")]
     [Produces("application/json")]
-    public class QueueController : ControllerBase { 
+    public class QueueController : ControllerBase
+    {
         private readonly IQueueService _queueService;
 
         public QueueController(IQueueService queueService)
