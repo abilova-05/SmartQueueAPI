@@ -32,6 +32,7 @@ namespace SmartQueueAPI.Services
 
         public async Task<List<QueueItemDto>> GetAllAsync()
         {
+            // Use Id as a tie-breaker when creation times are equal.
             var items = await _context.QueueItems
                 .AsNoTracking()
                 .Where(x => x.Status == QueueStatus.Waiting)
@@ -69,19 +70,21 @@ namespace SmartQueueAPI.Services
 
             return deletedCount > 0;
         }
+
         public async Task<QueueItemDto?> CallNextAsync()
         {
             await using var transaction =
                 await _context.Database.BeginTransactionAsync();
 
+            // Skip locked rows to prevent operators from calling the same customer.
             var items = await _context.QueueItems
                 .FromSqlRaw("""
-            SELECT * FROM "QueueItems"
-            WHERE "Status" = 0
-            ORDER BY "CreatedAt", "Id"
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-            """)
+                    SELECT * FROM "QueueItems"
+                    WHERE "Status" = 0
+                    ORDER BY "CreatedAt", "Id"
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                    """)
                 .ToListAsync();
 
             var item = items.FirstOrDefault();
@@ -100,10 +103,22 @@ namespace SmartQueueAPI.Services
             return await MapToDtoAsync(item);
         }
 
+        public async Task<bool> CompleteAsync(int id)
+        {
+            var updatedCount = await _context.QueueItems
+                .Where(x => x.Id == id &&
+                            x.Status == QueueStatus.Serving)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, QueueStatus.Completed));
+
+            return updatedCount > 0;
+        }
+
         private async Task<QueueItemDto> MapToDtoAsync(QueueItem item)
         {
             int? position = null;
 
+            // Only waiting customers have a queue position.
             if (item.Status == QueueStatus.Waiting)
             {
                 position = await _context.QueueItems.CountAsync(x =>
@@ -120,16 +135,6 @@ namespace SmartQueueAPI.Services
                 Status = item.Status.ToString(),
                 Position = position
             };
-        }
-        public async Task<bool> CompleteAsync(int id)
-        {
-            var updatedCount = await _context.QueueItems
-                .Where(x => x.Id == id &&
-                            x.Status == QueueStatus.Serving)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(x => x.Status, QueueStatus.Completed));
-
-            return updatedCount > 0;
         }
     }
 }
